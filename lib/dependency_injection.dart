@@ -21,7 +21,7 @@ Future<void> initDependencies() async {
   sl.registerLazySingleton<TokenStorage>(() => TokenStorage(const FlutterSecureStorage()));
   sl.registerLazySingleton<Dio>(() => createDio(sl()));
 
-  sl.registerLazySingleton<AuthDatasource>(() => AuthDatasourceImpl(sl()));
+  sl.registerLazySingleton<AuthDatasource>(() => AuthDatasourceImpl(sl(), sl()));
   sl.registerLazySingleton<AuthRepository>(() => AuthRepositoryImpl(sl()));
   sl.registerLazySingleton(() => LoginUseCase(sl()));
   sl.registerLazySingleton(() => CheckAuthUseCase(sl()));

@@ -1,47 +1,21 @@
 import 'package:clean_app/core/result/result.dart';
 import 'package:clean_app/dependency_injection.dart';
+import 'package:clean_app/features/app_providers.dart';
 import 'package:clean_app/features/products/domain/model/enum/product_category.dart';
 import 'package:clean_app/features/products/domain/model/product_model.dart';
 import 'package:clean_app/features/products/domain/usecases/get_products_usecase.dart';
-import 'package:clean_app/features/products/view/bloc/products_bloc.dart';
-import 'package:clean_app/features/products/view/bloc/products_event.dart';
-import 'package:clean_app/features/products/view/bloc/products_state.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-class ProductsPage extends StatefulWidget {
+class ProductsPage extends ConsumerStatefulWidget {
   const ProductsPage({super.key, this.onLogout});
   final VoidCallback? onLogout;
 
   @override
-  State<ProductsPage> createState() => _ProductsPageState();
+  ConsumerState<ProductsPage> createState() => _ProductsPageState();
 }
 
-class _ProductsPageState extends State<ProductsPage> {
-  final _scrollController = ScrollController();
-
-  @override
-  void initState() {
-    super.initState();
-    _scrollController.addListener(_loadNextPageWhenNeeded);
-  }
-
-  void _loadNextPageWhenNeeded() {
-    if (!_scrollController.hasClients) return;
-    final position = _scrollController.position;
-    if (position.pixels >= position.maxScrollExtent - 200) {
-      context.read<ProductsBloc>().add(const ProductsNextPageRequested());
-    }
-  }
-
-  @override
-  void dispose() {
-    _scrollController
-      ..removeListener(_loadNextPageWhenNeeded)
-      ..dispose();
-    super.dispose();
-  }
-
+class _ProductsPageState extends ConsumerState<ProductsPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -51,30 +25,41 @@ class _ProductsPageState extends State<ProductsPage> {
           IconButton(tooltip: 'Выйти', onPressed: widget.onLogout, icon: const Icon(Icons.logout)),
       ],
     ),
-    body: BlocBuilder<ProductsBloc, ProductsState>(
-      builder: (context, state) => Column(children: [
-        _CategoryBar(selected: state.category),
-        Expanded(child: _ProductsBody(state: state, controller: _scrollController)),
-      ]),
+    body: Consumer(
+      builder: (context, ref, _) {
+        final state = ref.watch(productsProvider);
+        return Column(children: [
+          _CategoryBar(selected: state.category),
+          Expanded(child: _ProductsBody(state: state)),
+        ]);
+      },
     ),
   );
 }
 
-class _CategoryBar extends StatelessWidget {
+class _CategoryBar extends ConsumerWidget {
   const _CategoryBar({this.selected});
   final ProductCategory? selected;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
+  Widget build(BuildContext context, WidgetRef ref) => SizedBox(
     height: 56,
     child: ListView(
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       children: [
-        ChoiceChip(label: const Text('Все'), selected: selected == null, onSelected: (_) => context.read<ProductsBloc>().add(const ProductsCategoryChanged(null))),
+        ChoiceChip(
+          label: const Text('Все'),
+          selected: selected == null,
+          onSelected: (_) => ref.read(productsProvider.notifier).changeCategory(null),
+        ),
         const SizedBox(width: 8),
         ...ProductCategory.values.where((item) => item != ProductCategory.other).expand((item) => [
-          ChoiceChip(label: Text(item.title), selected: selected == item, onSelected: (_) => context.read<ProductsBloc>().add(ProductsCategoryChanged(item))),
+          ChoiceChip(
+            label: Text(item.title),
+            selected: selected == item,
+            onSelected: (_) => ref.read(productsProvider.notifier).changeCategory(item),
+          ),
           const SizedBox(width: 8),
         ]),
       ],
@@ -82,43 +67,65 @@ class _CategoryBar extends StatelessWidget {
   );
 }
 
-class _ProductsBody extends StatelessWidget {
-  const _ProductsBody({required this.state, required this.controller});
-  final ProductsState state;
-  final ScrollController controller;
+class _ProductsBody extends ConsumerWidget {
+  const _ProductsBody({required this.state});
+  final ProductsViewState state;
 
   @override
-  Widget build(BuildContext context) {
-    if (state is ProductsInitial || state is ProductsLoading) return const Center(child: CircularProgressIndicator());
-    if (state is ProductsError) {
-      final error = state as ProductsError;
-      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Text(error.message), const SizedBox(height: 12),
-        FilledButton(onPressed: () => context.read<ProductsBloc>().add(const ProductsRefreshed()), child: const Text('Повторить')),
-      ]));
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (state.isLoading) {
+      return const Center(child: CircularProgressIndicator());
     }
-    final loaded = state as ProductsNextPageLoaded;
+    if (state.error != null && state.products.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(state.error!),
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: () => ref.read(productsProvider.notifier).refresh(),
+              child: const Text('Повторить'),
+            ),
+          ],
+        ),
+      );
+    }
+
     return RefreshIndicator(
-      onRefresh: () async => context.read<ProductsBloc>().add(const ProductsRefreshed()),
-      child: ListView.builder(
-        controller: controller,
-        physics: const AlwaysScrollableScrollPhysics(),
-        itemCount: loaded.products.length + 1,
-        itemBuilder: (context, index) {
-          if (index == loaded.products.length) {
-            if (loaded.isLoadingNextPage) {
-              return const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()));
-            }
-            if (loaded.nextPageError != null) {
-              return Padding(
-                padding: const EdgeInsets.all(12),
-                child: TextButton(onPressed: () => context.read<ProductsBloc>().add(const ProductsNextPageRequested()), child: Text('Не удалось загрузить: ${loaded.nextPageError}. Повторить')),
-              );
-            }
-            return loaded.hasMore ? const SizedBox(height: 64) : const SizedBox.shrink();
+      onRefresh: () => ref.read(productsProvider.notifier).refresh(),
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (notification) {
+          if (notification.metrics.pixels >= notification.metrics.maxScrollExtent - 200) {
+            ref.read(productsProvider.notifier).loadNextPage();
           }
-          return _ProductTile(product: loaded.products[index]);
+          return false;
         },
+        child: ListView.builder(
+          physics: const AlwaysScrollableScrollPhysics(),
+          itemCount: state.products.length + 1,
+          itemBuilder: (context, index) {
+            if (index == state.products.length) {
+              if (state.isLoadingNext) {
+                return const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Center(child: CircularProgressIndicator()),
+                );
+              }
+              if (state.error != null) {
+                return Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: TextButton(
+                    onPressed: () => ref.read(productsProvider.notifier).loadNextPage(),
+                    child: Text('Не удалось загрузить: ${state.error}. Повторить'),
+                  ),
+                );
+              }
+              return state.hasMore ? const SizedBox(height: 64) : const SizedBox.shrink();
+            }
+            return _ProductTile(product: state.products[index]);
+          },
+        ),
       ),
     );
   }

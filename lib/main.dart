@@ -1,16 +1,14 @@
 import 'package:clean_app/dependency_injection.dart';
-import 'package:clean_app/features/products/view/bloc/products_bloc.dart';
-import 'package:clean_app/features/products/view/bloc/products_event.dart';
-import 'package:clean_app/features/products/view/products_page.dart';
-import 'package:clean_app/features/auth/view/bloc/auth_bloc.dart';
+import 'package:clean_app/features/app_providers.dart';
 import 'package:clean_app/features/auth/view/login_page.dart';
+import 'package:clean_app/features/products/view/products_page.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initDependencies();
-  runApp(const MainApp());
+  runApp(const ProviderScope(child: MainApp()));
 }
 
 class MainApp extends StatelessWidget {
@@ -19,26 +17,28 @@ class MainApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      home: BlocProvider(
-        create: (_) => sl<AuthBloc>()..add(const AuthCheckRequested()),
-        child: const _AppGate(),
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        useMaterial3: true,
+        colorSchemeSeed: const Color(0xFF4F46E5),
       ),
+      home: const _AppGate(),
     );
   }
 }
 
-class _AppGate extends StatelessWidget {
+class _AppGate extends ConsumerWidget {
   const _AppGate();
+
   @override
-  Widget build(BuildContext context) => BlocBuilder<AuthBloc, AuthState>(
-    builder: (context, state) => switch (state) {
-      AuthChecking() => const Scaffold(body: Center(child: CircularProgressIndicator())),
-      AuthAuthenticated() => BlocProvider(
-        create: (_) => sl<ProductsBloc>()..add(const ProductsRequested()),
-        child: ProductsPage(onLogout: () => context.read<AuthBloc>().add(const AuthLogoutRequested())),
-      ),
-      AuthUnauthenticated(:final error) => LoginPage(error: error),
-      AuthLoading() => const Scaffold(body: Center(child: CircularProgressIndicator())),
-    },
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final auth = ref.watch(authProvider);
+    return auth.when(
+      loading: () => const Scaffold(body: Center(child: CircularProgressIndicator())),
+      error: (error, _) => LoginPage(error: error.toString()),
+      data: (loggedIn) => loggedIn
+          ? ProductsPage(onLogout: () => ref.read(authProvider.notifier).logout())
+          : const LoginPage(),
+    );
+  }
 }

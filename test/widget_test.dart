@@ -7,15 +7,17 @@
 
 import 'package:clean_app/dependency_injection.dart';
 import 'package:clean_app/main.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   testWidgets('MainApp can be constructed', (WidgetTester tester) async {
     await initDependencies();
-    await tester.pumpWidget(const MainApp());
+    await tester.pumpWidget(
+      const ProviderScope(child: MainApp()),
+    );
     await tester.pump();
 
     expect(find.byType(MainApp), findsOneWidget);
-    await sl.reset();
   });
 }
